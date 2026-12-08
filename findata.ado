@@ -1,4 +1,4 @@
-*! version 0.7.0  08dec2026  Thomas P. Romano
+*! version 0.8.0  08dec2026  Thomas P. Romano
 *! findata: load FinData (World Bank Financial Development Data) from Data360
 
 program define findata, rclass
@@ -114,22 +114,52 @@ program define findata, rclass
         exit 2000
     }
 
+    * ---- names, labels and units of the FinData website file --------------
+    _findata_meta
+    quietly replace cn = "Puerto Rico (U.S.)" if cncode == "PRI"
+    quietly replace cn = "Somalia, Fed. Rep." if cncode == "SOM"
+    quietly replace cn = "Viet Nam"           if cncode == "VNM"
+
+    quietly levelsof series, local(slist) clean
+    foreach s of local slist {
+        if `"`lab_`s''"' == "" {
+            di as err "series `s' is not in the FinData metadata known to findata"
+            exit 459
+        }
+        quietly replace series_name = `"`lab_`s''"'  if series == "`s'"
+        quietly replace unit        = `"`unit_`s''"' if series == "`s'"
+    }
+
     local idvars cncode cn
     if "`aggregates'" != "" local idvars cncode cn type
 
-    label variable year "Year"
-    if "`aggregates'" != "" {
-        label variable cncode "Economy or aggregate code"
-        label variable cn     "Economy or aggregate name"
-        label variable type   "Economy, region, income group or world"
-    }
+    * ---- balanced panel ----------------------------------------------------
+    * Every economy with data in the selection appears in every year of the
+    * selection (the years in years(), or all years from the first to the
+    * last with data), with empty values where there are no data.
+    if "`years'" != "" local yrs `years'
     else {
-        label variable cncode "ISO 3 country code"
-        label variable cn     "Country name"
+        quietly summarize year
+        numlist "`r(min)'/`r(max)'"
+        local yrs `r(numlist)'
     }
+    tempfile data econ ser
+    quietly save "`data'"
+    keep `idvars'
+    quietly duplicates drop
+    quietly save "`econ'"
 
     * ---- long --------------------------------------------------------------
     if "`long'" != "" {
+        use "`data'", clear
+        keep series series_name unit
+        quietly duplicates drop
+        quietly save "`ser'"
+        _findata_grid "`econ'" `yrs'
+        quietly cross using "`ser'"
+        quietly merge 1:1 series cncode year using "`data'", ///
+            keepusing(value) assert(master match) nogenerate
+
         order series series_name `idvars' year value unit
         sort series cncode year
         label variable series      "Series code"
@@ -161,45 +191,42 @@ program define findata, rclass
     * ---- wide (default) ----------------------------------------------------
     else {
         isid series cncode year
-        preserve
-        quietly bysort series: keep if _n == 1
-        local slist
-        forvalues i = 1/`=_N' {
-            local s = series[`i']
-            local slist `slist' `s'
-            local lab_`s'  = series_name[`i']
-            local unit_`s' = unit[`i']
-        }
-        restore
-
-        keep `idvars' year series value
+        keep cncode year series value
         quietly reshape wide value, i(cncode year) j(series) string
         rename value* *
+        quietly save "`data'", replace
+
+        _findata_grid "`econ'" `yrs'
+        quietly merge 1:1 cncode year using "`data'", ///
+            keepusing(`slist') assert(master match) nogenerate
+
         foreach s of local slist {
             label variable `s' `"`lab_`s''"'
+            if `"`desc_`s''"' != "" notes `s': `desc_`s''
             notes `s': Unit: `unit_`s''
         }
 
-        * column order of the FinData website file; any series not in this
-        * list follows at the end
-        local siteorder `indices'                                          ///
-            SCOIMF01 SCOIMF02 SCOBIS01 SCOFIN01 SCOFIN02 SCOFIN03 SCOESS02 ///
-            SCOESS01 SCOFIT01 SCOFIT02 SCOFIT04 SCOFIT03 SCOFSI01 SCOFSI02 ///
-            SCONBF01 SCONBF02 SCONBF03 SCOSEX01 SCOSEX02 SCOPIT01 SCOPIT02 ///
-            SCOSEX04 SCOPIT03 SCOPIT04 SCOSEX03 SCOBBG02 SCOBBG01 SCOBIS02 ///
-            SCOBIS03 SCODEA01 SCODEA02 SCODEA03 SCOBBG03 SCOIMF03 SSUAXC01 ///
-            SSUAXC02 SSUAXC03 SSUESS01 SSUESS02 SSUESS03 SSUFAS01 SSUFAS02 ///
-            SSUFAS03 SSUFAS04 SSUFAS05 SSUFAS06 SSUFIN01 SSUFIT01 SSUFIT02 ///
-            SSUFIT10 SSUFIT11 SSUFIT12 SSUFIT13 SSUFIT14 SSUFSI01 SSUFSI02 ///
-            SSUIMF01 SSUIMF02 SSUIMF03 SSUIRS01 SSUOTH01 SSUOTH02 SSUREM01 ///
-            SSUSUS01 SSUSUS02 SSUSUS03 SSUSUS04
+        * column order of the FinData website file
         local present
         foreach s of local siteorder {
             capture confirm variable `s', exact
             if !_rc local present `present' `s'
         }
-        order cn cncode `=cond("`aggregates'" != "", "type", "")' year `present'
+        local typevar
+        if "`aggregates'" != "" local typevar type
+        order cn cncode `typevar' year `present'
         sort cncode year
+    }
+
+    label variable year "Reference year"
+    if "`aggregates'" != "" {
+        label variable cncode "Economy or aggregate code"
+        label variable cn     "Economy or aggregate name"
+        label variable type   "Economy, region, income group or world"
+    }
+    else {
+        label variable cncode "ISO 3 country code"
+        label variable cn     "Country name"
     }
 
     char _dta[findata_date]
@@ -331,4 +358,217 @@ program define _findata_keep
         quietly replace `k' = 1 if lower(`var') == lower("`c'")
     }
     quietly keep if `k'
+end
+
+* Leave in memory every combination of the economies in -econ- and the
+* listed years
+program define _findata_grid
+    gettoken econ yrs : 0
+    local ny : word count `yrs'
+    clear
+    quietly set obs `ny'
+    quietly generate int year = .
+    forvalues i = 1/`ny' {
+        quietly replace year = `: word `i' of `yrs'' in `i'
+    }
+    quietly cross using "`econ'"
+end
+
+* Series labels, units and descriptions from the metadata sheet of the FinData
+* website file (version of 16 November 2026), set as locals in the caller.
+program define _findata_meta
+    c_local siteorder ///
+        OFD FI FM FI_depth FI_access FI_eff FM_depth FM_access ///
+        FM_eff BK NB EM DM Depth Access Efficiency ///
+        SCOIMF01 SCOIMF02 SCOBIS01 SCOFIN01 SCOFIN02 SCOFIN03 SCOESS02 SCOESS01 ///
+        SCOFIT01 SCOFIT02 SCOFIT04 SCOFIT03 SCOFSI01 SCOFSI02 SCONBF01 SCONBF02 ///
+        SCONBF03 SCOSEX01 SCOSEX02 SCOPIT01 SCOPIT02 SCOSEX04 SCOPIT03 SCOPIT04 ///
+        SCOSEX03 SCOBBG02 SCOBBG01 SCOBIS02 SCOBIS03 SCODEA01 SCODEA02 SCODEA03 ///
+        SCOBBG03 SCOIMF03 SSUAXC01 SSUAXC02 SSUAXC03 SSUESS01 SSUESS02 SSUESS03 ///
+        SSUFAS01 SSUFAS02 SSUFAS03 SSUFAS04 SSUFAS05 SSUFAS06 SSUFIN01 SSUFIT01 ///
+        SSUFIT02 SSUFIT10 SSUFIT11 SSUFIT12 SSUFIT13 SSUFIT14 SSUFSI01 SSUFSI02 ///
+        SSUIMF01 SSUIMF02 SSUIMF03 SSUIRS01 SSUOTH01 SSUOTH02 SSUREM01 SSUSUS01 ///
+        SSUSUS02 SSUSUS03 SSUSUS04
+    c_local lab_OFD `"Overall Financial Development index"'
+    c_local unit_OFD `"Index score (0–100)"'
+    c_local desc_OFD `"Overall Financial Development index. Composite index measuring financial development across financial institutions and financial markets."'
+    c_local lab_FI `"Financial Institutions index"'
+    c_local unit_FI `"Index score (0–100)"'
+    c_local desc_FI `"Financial Institutions index. Composite index measuring the depth, access, and efficiency of financial institutions."'
+    c_local lab_FM `"Financial Markets index"'
+    c_local unit_FM `"Index score (0–100)"'
+    c_local desc_FM `"Financial Markets index. Composite index measuring the depth, access, and efficiency of financial markets."'
+    c_local lab_FI_depth `"Financial Institutions Depth index"'
+    c_local unit_FI_depth `"Index score (0–100)"'
+    c_local desc_FI_depth `"Financial Institutions Depth index. Measures the depth of banks and non-bank financial institutions."'
+    c_local lab_FI_access `"Financial Institutions Access index"'
+    c_local unit_FI_access `"Index score (0–100)"'
+    c_local desc_FI_access `"Financial Institutions Access index. Measures access to financial services provided by banks."'
+    c_local lab_FI_eff `"Financial Institutions Efficiency index"'
+    c_local unit_FI_eff `"Index score (0–100)"'
+    c_local desc_FI_eff `"Financial Institutions Efficiency index. Measures the efficiency of banking activities."'
+    c_local lab_FM_depth `"Financial Markets Depth index"'
+    c_local unit_FM_depth `"Index score (0–100)"'
+    c_local desc_FM_depth `"Financial Markets Depth index. Measures the depth of equity and debt markets."'
+    c_local lab_FM_access `"Financial Markets Access index"'
+    c_local unit_FM_access `"Index score (0–100)"'
+    c_local desc_FM_access `"Financial Markets Access index. Measures access to equity and debt markets."'
+    c_local lab_FM_eff `"Financial Markets Efficiency index"'
+    c_local unit_FM_eff `"Index score (0–100)"'
+    c_local desc_FM_eff `"Financial Markets Efficiency index. Measures the efficiency of equity and debt markets."'
+    c_local lab_BK `"Banks index"'
+    c_local unit_BK `"Index score (0–100)"'
+    c_local desc_BK `"Banks index. Composite index measuring the depth, access, and efficiency of the banking sector."'
+    c_local lab_NB `"Non-Bank Financial Institutions index"'
+    c_local unit_NB `"Index score (0–100)"'
+    c_local desc_NB `"Non-Bank Financial Institutions index. Measures the depth of non-bank financial institutions."'
+    c_local lab_EM `"Equity Markets index"'
+    c_local unit_EM `"Index score (0–100)"'
+    c_local desc_EM `"Equity Markets index. Composite index measuring the depth, access, and efficiency of equity markets."'
+    c_local lab_DM `"Debt Markets index"'
+    c_local unit_DM `"Index score (0–100)"'
+    c_local desc_DM `"Debt Markets index. Composite index measuring the depth, access, and efficiency of debt markets."'
+    c_local lab_Depth `"Financial Depth index"'
+    c_local unit_Depth `"Index score (0–100)"'
+    c_local desc_Depth `"Financial Depth index. Measures the depth of banks, non-bank financial institutions, equity markets, and debt markets."'
+    c_local lab_Access `"Financial Access index"'
+    c_local unit_Access `"Index score (0–100)"'
+    c_local desc_Access `"Financial Access index. Measures access to banking services, equity markets, and debt markets."'
+    c_local lab_Efficiency `"Financial Efficiency index"'
+    c_local unit_Efficiency `"Index score (0–100)"'
+    c_local desc_Efficiency `"Financial Efficiency index. Measures the efficiency of banks, equity markets, and debt markets."'
+    c_local lab_SCOIMF01 `"Private credit by deposit money banks to GDP (%)"'
+    c_local unit_SCOIMF01 `"Percentage"'
+    c_local lab_SCOIMF02 `"Deposit money banks' assets to GDP (%)"'
+    c_local unit_SCOIMF02 `"Percentage"'
+    c_local lab_SCOBIS01 `"Consolidated international claims of BIS-reporting banks to GDP (%)"'
+    c_local unit_SCOBIS01 `"Percentage"'
+    c_local lab_SCOFIN01 `"Account at a bank or similar financial institution (%, age 15+)"'
+    c_local unit_SCOFIN01 `"Percentage"'
+    c_local lab_SCOFIN02 `"Borrowed from a formal bank or similar financial institution (%, age 15+)"'
+    c_local unit_SCOFIN02 `"Percentage"'
+    c_local lab_SCOFIN03 `"Made or received a digital payment (%, age 15+)"'
+    c_local unit_SCOFIN03 `"Percentage"'
+    c_local lab_SCOESS02 `"SMEs with a checking or savings account (% of SMEs)"'
+    c_local unit_SCOESS02 `"Percentage"'
+    c_local lab_SCOESS01 `"SMEs with a line of credit (% of SMEs)"'
+    c_local unit_SCOESS01 `"Percentage"'
+    c_local lab_SCOFIT01 `"Bank net interest margin (%)"'
+    c_local unit_SCOFIT01 `"Percentage"'
+    c_local lab_SCOFIT02 `"Bank cost-to-income ratio (%)"'
+    c_local unit_SCOFIT02 `"Percentage"'
+    c_local lab_SCOFIT04 `"Bank return on assets (%)"'
+    c_local unit_SCOFIT04 `"Percentage"'
+    c_local lab_SCOFIT03 `"Bank Z-score (standard deviations)"'
+    c_local unit_SCOFIT03 `"Standard Deviations"'
+    c_local lab_SCOFSI01 `"Bank nonperforming loans to gross loans (%)"'
+    c_local unit_SCOFSI01 `"Percentage"'
+    c_local lab_SCOFSI02 `"Bank Tier 1 capital to risk-weighted assets (%)"'
+    c_local unit_SCOFSI02 `"Percentage"'
+    c_local lab_SCONBF01 `"Insurance company assets to GDP (%)"'
+    c_local unit_SCONBF01 `"Percentage"'
+    c_local lab_SCONBF02 `"Pension fund assets to GDP (%)"'
+    c_local unit_SCONBF02 `"Percentage"'
+    c_local lab_SCONBF03 `"Mutual fund assets to GDP (%)"'
+    c_local unit_SCONBF03 `"Percentage"'
+    c_local lab_SCOSEX01 `"Stock market capitalization to GDP (%)"'
+    c_local unit_SCOSEX01 `"Percentage"'
+    c_local lab_SCOSEX02 `"Stock market total value traded to GDP (%)"'
+    c_local unit_SCOSEX02 `"Percentage"'
+    c_local lab_SCOPIT01 `"Private equity investment to GDP (%)"'
+    c_local unit_SCOPIT01 `"Percentage"'
+    c_local lab_SCOPIT02 `"Venture capital investment to GDP (%)"'
+    c_local unit_SCOPIT02 `"Percentage"'
+    c_local lab_SCOSEX04 `"Number of listed companies per 10 million adults"'
+    c_local unit_SCOSEX04 `"Per 10 000 000 adults"'
+    c_local lab_SCOPIT03 `"Private equity-backed firms per 10 million adults"'
+    c_local unit_SCOPIT03 `"Per 10 000 000 adults"'
+    c_local lab_SCOPIT04 `"Venture capital-backed firms per 10 million adults"'
+    c_local unit_SCOPIT04 `"Per 10 000 000 adults"'
+    c_local lab_SCOSEX03 `"Stock market turnover ratio (%)"'
+    c_local unit_SCOSEX03 `"Percentage"'
+    c_local lab_SCOBBG02 `"Free float on equity market (%)"'
+    c_local unit_SCOBBG02 `"Percentage"'
+    c_local lab_SCOBBG01 `"Stock price volatility"'
+    c_local unit_SCOBBG01 `"Percentage"'
+    c_local lab_SCOBIS02 `"Outstanding international public debt securities to GDP (%)"'
+    c_local unit_SCOBIS02 `"Percentage"'
+    c_local lab_SCOBIS03 `"Outstanding international private debt securities to GDP (%)"'
+    c_local unit_SCOBIS03 `"Percentage"'
+    c_local lab_SCODEA01 `"Bond issuance to GDP (%)"'
+    c_local unit_SCODEA01 `"Percentage"'
+    c_local lab_SCODEA02 `"Number of issuers of corporate debt per 10 million adults"'
+    c_local unit_SCODEA02 `"Per 10 000 000 adults"'
+    c_local lab_SCODEA03 `"Corporate debt issuance outside the top 5 companies to total issuance (%)"'
+    c_local unit_SCODEA03 `"Percentage"'
+    c_local lab_SCOBBG03 `"Quoted bid-ask spread on 5-year government bonds (basis points)"'
+    c_local unit_SCOBBG03 `"Basis points"'
+    c_local lab_SCOIMF03 `"Total debt in local currency to total debt (%)"'
+    c_local unit_SCOIMF03 `"Percentage"'
+    c_local lab_SSUAXC01 `"Life insurance premiums to GDP (%)"'
+    c_local unit_SSUAXC01 `"Percentage"'
+    c_local lab_SSUAXC02 `"Non-life insurance premiums to GDP (%)"'
+    c_local unit_SSUAXC02 `"Percentage"'
+    c_local lab_SSUAXC03 `"Insurance losses and expenses to gross earned premiums (%)"'
+    c_local unit_SSUAXC03 `"Percentage"'
+    c_local lab_SSUESS01 `"Fixed-asset purchases financed by NBFIs (%)"'
+    c_local unit_SSUESS01 `"Percentage"'
+    c_local lab_SSUESS02 `"Fully credit-constrained firms (% of firms)"'
+    c_local unit_SSUESS02 `"Percentage"'
+    c_local lab_SSUESS03 `"Firms using electronic payments (% of firms)"'
+    c_local unit_SSUESS03 `"Percentage"'
+    c_local lab_SSUFAS01 `"Commercial bank deposit accounts per 1,000 adults"'
+    c_local unit_SSUFAS01 `"Per 1 000 adults"'
+    c_local lab_SSUFAS02 `"Commercial bank loan accounts per 1,000 adults"'
+    c_local unit_SSUFAS02 `"Per 1 000 adults"'
+    c_local lab_SSUFAS03 `"Commercial bank branches per 100,000 adults"'
+    c_local unit_SSUFAS03 `"Per 100 000 adults"'
+    c_local lab_SSUFAS04 `"Life insurance policies per 1,000 adults"'
+    c_local unit_SSUFAS04 `"Per 1 000 adults"'
+    c_local lab_SSUFAS05 `"Non-life insurance policies per 1,000 adults"'
+    c_local unit_SSUFAS05 `"Per 1 000 adults"'
+    c_local lab_SSUFAS06 `"Branches of other deposit takers per 100,000 adults"'
+    c_local unit_SSUFAS06 `"Per 100 000 adults"'
+    c_local lab_SSUFIN01 `"Saved at a bank or similar financial institution (%, age 15+)"'
+    c_local unit_SSUFIN01 `"Percentage"'
+    c_local lab_SSUFIT01 `"Bank overheads to total assets (%)"'
+    c_local unit_SSUFIT01 `"Percentage"'
+    c_local lab_SSUFIT02 `"Bank equity capital to total assets (%)"'
+    c_local unit_SSUFIT02 `"Percentage"'
+    c_local lab_SSUFIT10 `"NBFI cost-to-income ratio (%)"'
+    c_local unit_SSUFIT10 `"Percentage"'
+    c_local lab_SSUFIT11 `"NBFI Z-score (standard deviations)"'
+    c_local unit_SSUFIT11 `"Standard Deviations"'
+    c_local lab_SSUFIT12 `"NBFI return on assets (%)"'
+    c_local unit_SSUFIT12 `"Percentage"'
+    c_local lab_SSUFIT13 `"NBFI equity capital to total assets (%)"'
+    c_local unit_SSUFIT13 `"Percentage"'
+    c_local lab_SSUFIT14 `"Credit by NBFIs to GDP (%)"'
+    c_local unit_SSUFIT14 `"Percentage"'
+    c_local lab_SSUFSI01 `"Bank Tier 1 capital to total assets (%)"'
+    c_local unit_SSUFSI01 `"Percentage"'
+    c_local lab_SSUFSI02 `"Bank regulatory capital to risk-weighted assets (%)"'
+    c_local unit_SSUFSI02 `"Percentage"'
+    c_local lab_SSUIMF01 `"Credit to government and state-owned enterprises to GDP (%)"'
+    c_local unit_SSUIMF01 `"Percentage"'
+    c_local lab_SSUIMF02 `"Deposit money banks' deposits to GDP (%)"'
+    c_local unit_SSUIMF02 `"Percentage"'
+    c_local lab_SSUIMF03 `"Bank credit-to-deposit ratio (%)"'
+    c_local unit_SSUIMF03 `"Percentage"'
+    c_local lab_SSUIRS01 `"Bank lending-deposit spread (percentage points)"'
+    c_local unit_SSUIRS01 `"Percentage points"'
+    c_local lab_SSUOTH01 `"Leasing volume to GDP (%)"'
+    c_local unit_SSUOTH01 `"Percentage"'
+    c_local lab_SSUOTH02 `"Factoring volume to GDP (%)"'
+    c_local unit_SSUOTH02 `"Percentage"'
+    c_local lab_SSUREM01 `"Average cost of sending USD 200 to the country (% of amount sent)"'
+    c_local unit_SSUREM01 `"Percentage"'
+    c_local lab_SSUSUS01 `"Green bond issuance to GDP (%)"'
+    c_local unit_SSUSUS01 `"Percentage"'
+    c_local lab_SSUSUS02 `"Other sustainable bond issuance to GDP (%)"'
+    c_local unit_SSUSUS02 `"Percentage"'
+    c_local lab_SSUSUS03 `"Sustainability-linked loan issuance to GDP (%)"'
+    c_local unit_SSUSUS03 `"Percentage"'
+    c_local lab_SSUSUS04 `"Other sustainable loan issuance to GDP (%)"'
+    c_local unit_SSUSUS04 `"Percentage"'
 end
