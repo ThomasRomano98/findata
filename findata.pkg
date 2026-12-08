@@ -1,0 +1,13 @@
+v 3
+d findata. Load FinData (World Bank Financial Development Data) from Data360
+d
+d findata downloads the World Bank Group's Financial Development Data (FinData)
+d from the World Bank Data360 platform: the 16 financial development indices
+d and 67 underlying indicators, in long or wide format.
+d
+d Author: Thomas P. Romano, World Bank
+d Requires: Stata version 14
+d
+d Distribution-Date: 20261208
+f findata.ado
+f findata.sthlp

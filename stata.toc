@@ -1,0 +1,3 @@
+v 3
+d findata: load FinData (World Bank Financial Development Data) into Stata
+p findata Load FinData from World Bank Data360
