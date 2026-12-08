@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.5.0  08dec2026}{...}
+{* *! version 0.6.0  08dec2026}{...}
 {title:Title}
 
 {phang}
@@ -71,6 +71,14 @@ Financial Development Index, and the other indices are named
 institutions access) or {cmd:fdi_bk} (banks). Indicators keep their Data360 code
 in lower case, for example {cmd:fd_scobis01}. With {opt wide}, these become the
 variable names.
+
+{pstd}
+In long format, {cmd:findata} drops descriptive variables that take the same
+value in every observation, for example {cmd:series_name} after {opt main}, or
+{cmd:indicator} when only indices are loaded. Their value is recorded in the
+dataset notes (type {cmd:notes}) and, for the series name and unit, in the
+variable label of {cmd:value}. The identifiers {cmd:iso3}, {cmd:economy} and
+{cmd:year} are always kept.
 
 
 {title:Options}

@@ -18,10 +18,22 @@ timer off 2
 
 describe
 tab series
-assert indicator == "FD_FDI_OVRL"
+* indicator and unit_measure are the same for all indices, so they are dropped
+capture confirm variable indicator
+assert _rc
+capture confirm variable unit_measure
+assert _rc
+confirm variable series series_name segment dimension iso3 economy year value
 quietly levelsof series
 assert r(r) == 16
 assert _N == 57513
+
+* 1b. Main index, long: only identifiers and value are left
+findata, main clear
+describe
+confirm variable iso3 economy year value
+assert c(k) == 4
+notes
 
 * 2. Main index, economies only, wide
 findata, main noaggregates wide clear

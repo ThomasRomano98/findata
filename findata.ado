@@ -1,4 +1,4 @@
-*! version 0.5.0  08dec2026  Thomas P. Romano
+*! version 0.6.0  08dec2026  Thomas P. Romano
 *! findata: load FinData (World Bank Financial Development Data) from Data360
 
 program define findata, rclass
@@ -177,6 +177,26 @@ program define findata, rclass
     }
     else {
         sort series iso3 year
+
+        * Drop descriptive variables that take the same value in every
+        * observation (e.g. series_name after -main-). Their value goes into
+        * the label of -value- and the dataset notes, so nothing is lost.
+        * The identifiers iso3, economy and year are always kept.
+        local vlabel
+        local dropped
+        foreach v in series series_name indicator segment dimension unit_measure {
+            quietly count if `v' != `v'[1]
+            if r(N) == 0 {
+                local dropped `dropped' `v'
+                notes _dta: `v' = `=`v'[1]' for all observations.
+                if "`v'" == "series_name"  local vlabel "`=series_name[1]'"
+                if "`v'" == "unit_measure" local vunit  "`=unit_measure[1]'"
+            }
+        }
+        if "`vlabel'" != "" & "`vunit'" != "" local vlabel "`vlabel' (`vunit')"
+        else if "`vunit'" != ""               local vlabel "Value (`vunit')"
+        if "`vlabel'" != "" label variable value `"`vlabel'"'
+        if "`dropped'" != "" drop `dropped'
     }
 
     char _dta[findata_date]
