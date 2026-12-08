@@ -1,4 +1,4 @@
-*! version 0.8.0  08dec2026  Thomas P. Romano
+*! version 0.8.1  09dec2026  Thomas P. Romano
 *! findata: load FinData (World Bank Financial Development Data) from Data360
 
 program define findata, rclass
@@ -190,6 +190,7 @@ program define findata, rclass
 
     * ---- wide (default) ----------------------------------------------------
     else {
+        use "`data'", clear
         isid series cncode year
         keep cncode year series value
         quietly reshape wide value, i(cncode year) j(series) string
