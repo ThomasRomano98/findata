@@ -1,4 +1,4 @@
-* test_findata.do: run after installing findata (or from the folder holding findata.ado)
+* test_findata.do: run after installing findata
 * Expected counts are from the release downloaded on 8 Dec 2026.
 * Timers: 1 = indices, fresh download   2 = indices, local copy
 *         3 = all, fresh download       4 = all, local copy
@@ -7,7 +7,7 @@ clear all
 set more off
 timer clear
 
-* 1. Default: all 16 indices, long (fresh download, then local copy)
+* 1. Default: 16 indices, wide, economies only (fresh download, then local copy)
 timer on 1
 findata, refresh clear
 timer off 1
@@ -17,55 +17,59 @@ findata, clear
 timer off 2
 
 describe
-tab series
-* indicator and unit_measure are the same for all indices, so they are dropped
-capture confirm variable indicator
-assert _rc
-capture confirm variable unit_measure
-assert _rc
-confirm variable series series_name segment dimension iso3 economy year value
+* same first columns as the FinData website file
+unab first : *
+assert "`: word 1 of `first''" == "cn" & "`: word 2 of `first''" == "cncode" & "`: word 3 of `first''" == "year"
+confirm variable OFD FI FM FI_depth FI_access FI_eff FM_depth FM_access FM_eff ///
+    BK NB EM DM Depth Access Efficiency, exact
+assert c(k) == 3 + 16
+quietly levelsof cncode
+assert r(r) == 147
+assert !inlist(cncode, "WLD", "HIC", "AFE")
+summarize OFD
+
+* 2. Long format: 57,513 observations including aggregates
+findata, long aggregates clear
+assert _N == 57513
+tab type
 quietly levelsof series
 assert r(r) == 16
-assert _N == 57513
 
-* 1b. Main index, long: only identifiers and value are left
-findata, main clear
+* 3. Selected series, countries and years
+findata, series(ofd fi fm) countries(ken uga) years(2010/2024) clear
 describe
-confirm variable iso3 economy year value
+assert c(k) == 3 + 3
+assert inlist(cncode, "KEN", "UGA") & inrange(year, 2010, 2024)
+
+* 4. Long format with one series: constant variables are dropped
+findata, series(OFD) long clear
 assert c(k) == 4
 notes
 
-* 2. Main index, economies only, wide
-findata, main noaggregates wide clear
-quietly levelsof iso3
-assert r(r) == 147
-summarize year fdi
-
-* 3. Filters
-findata, segments(FI FM) countries(ken uga) years(2010/2024) clear
-tab series iso3
-assert inlist(iso3, "KEN", "UGA") & inrange(year, 2010, 2024)
-
-* 4. Everything, wide (fresh download, then local copy)
+* 5. Everything (fresh download, then local copy)
 timer on 3
-findata, all wide refresh clear
+findata, all refresh clear
 timer off 3
 
 timer on 4
-findata, all wide clear
+findata, all clear
 timer off 4
 
 describe, short
-assert c(k) == 86
+assert c(k) == 3 + 83
 
-* 5. Option conflicts should fail with error 198
-capture findata, main all clear
+* 6. Errors: conflicting options, unknown series or country
+capture findata, all series(OFD) clear
 assert _rc == 198
+capture findata, series(XYZ) clear
+assert _rc == 111
+capture findata, countries(AFE) clear
+assert _rc == 111
 
-* 6. -save, replace- must not overwrite the local copy
-findata, main clear
+* 7. -save, replace- must not overwrite the local copy
+findata, series(OFD) clear
 capture save, replace
-findata, clear
+findata, long aggregates clear
 assert _N == 57513
 
 display as result "All tests passed."

@@ -1,6 +1,6 @@
 # findata
 
-`findata` loads **FinData**, the World Bank Group's Financial Development Data, into Stata, using the bulk files the World Bank publishes on Data360. It is plain Stata, with no Python or other packages needed.
+`findata` loads **FinData**, the World Bank Group's Financial Development Data, into Stata from the bulk files the World Bank publishes on Data360. It is plain Stata (version 14 or later), with no Python or other packages needed.
 
 ## Installation
 
@@ -11,16 +11,16 @@ net install findata, from("https://raw.githubusercontent.com/ThomasRomano98/find
 ## Usage
 
 ```stata
-findata, clear                                   // all 16 indices, long format
-findata, main noaggregates wide clear            // Financial Development Index, economies only
-findata, segments(FI FM) countries(KEN UGA) years(2010/2024) clear
-findata, all wide clear                          // all indices and indicators
+findata, clear                       // the 16 indices: cn cncode year OFD FI FM ...
+findata, all clear                   // the 16 indices and the 67 indicators
+findata, series(OFD FI FM) countries(KEN UGA) years(2010/2024) clear
+findata, series(OFD) aggregates long clear
 ```
 
-Series names: `fdi` is the Financial Development Index; the other indices are `fdi_<segment>_<dimension>`, e.g. `fdi_fi_ac` (financial institutions access) or `fdi_bk` (banks). Indicators keep their Data360 code in lower case. See `help findata` for all options.
+Variable names follow the data file on the FinData website: `cn`, `cncode` and `year`, then one variable per series (`OFD`, `FI`, `FM`, `FI_depth`, …, `SCOIMF01`, …). Regional, income-group and world aggregates are excluded unless you specify `aggregates`. The first call downloads the data; later calls use a local copy (`refresh` downloads again). See `help findata` for all options.
 
 ## Citation
 
-World Bank (2026). *Financial Development Data (FinData)*. Washington, DC: World Bank.
+When using FinData, cite both the database and the methodological note:
 
-Bertay, Feyen, Mare, Marzluf and Sourrouille (2026). *The Financial Development Data: Methodology for Measuring Financial Development*. Washington, DC: World Bank.
+Bertay, Ata Can; Feyen, Erik; Mare, Davide Salvatore; Marzluf, Jose; Sourrouille, Diego M. 2026. *The Financial Development Data: Methodology for Measuring Financial Development*. Washington, DC: World Bank Group.
