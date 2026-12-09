@@ -1,4 +1,4 @@
-*! version 0.8.1  09dec2026  Thomas P. Romano
+*! version 0.8.2  09dec2026  Thomas P. Romano
 *! findata: load FinData (World Bank Financial Development Data) from Data360
 
 program define findata, rclass

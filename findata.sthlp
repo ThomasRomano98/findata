@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.8.1  09dec2026}{...}
+{* *! version 0.8.2  09dec2026}{...}
 {title:Title}
 
 {phang}
@@ -523,6 +523,27 @@ download date in the dataset notes; type {cmd:notes} to see it.
 {synopt:{cmd:r(date)}}date the data were downloaded{p_end}
 
 
+{title:Disclaimer}
+
+{pstd}
+Users should not use {cmd:findata} without first checking the definitions of
+each series in the metadata of the FinData website file and in the
+methodological note (see {help findata##citation:Citation}). The series codes,
+names and units used by {cmd:findata} are the same as in the FinData website
+file, to make cross-reference easy. Each variable's label, unit and, for the
+indices, full description are stored with the data (type {cmd:notes}).
+
+
+{title:Terms of use}
+
+{pstd}
+The use of World Bank datasets, including FinData, is governed by the
+{browse "https://www.worldbank.org/en/about/legal/terms-of-use-for-datasets":Terms of Use for Datasets}.
+The use of the Data360 files that {cmd:findata} downloads is governed by the
+{browse "https://www.worldbank.org/en/about/legal/terms-and-conditions":World Bank Terms and Conditions}.
+
+
+{marker citation}{...}
 {title:Citation}
 
 {pstd}
@@ -537,7 +558,28 @@ Sourrouille, Diego M. 2026. {it:The Financial Development Data: Methodology for}
 Indicate the version or download date of the data used.
 
 
+{title:Data inquiries}
+
+{pstd}
+For questions about FinData, its methodology, indicators or data, please write
+to {browse "mailto:findata@worldbankgroup.org":findata@worldbankgroup.org}.
+
+
 {title:Author}
 
 {pstd}
 Thomas P. Romano, World Bank{p_end}
+
+
+{title:GitHub repository}
+
+{pstd}
+For previous releases and additional examples, please visit the
+{browse "https://github.com/ThomasRomano98/findata":findata GitHub repository}.
+
+{pstd}
+Please make any enhancement suggestions and/or report any problems with
+{cmd:findata} at the
+{browse "https://github.com/ThomasRomano98/findata/issues":Issues and Suggestions page}.
+An R version is available at
+{browse "https://github.com/ThomasRomano98/findata-r":findata-r}.
